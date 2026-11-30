@@ -1,0 +1,61 @@
+{
+  "site": "example.com",
+  "brand": "Oeuvralis",
+  "status": "publish",
+  "menu_id": 3,
+  "kw_min": 10,
+  "kw_max": 16,
+  "hero_max": 1,
+  "warn_terms": ["Valence"],
+  "title_sep": "-",
+  "title_max_chars": 60,
+  "title_max_px": 580,
+  "desc_max_chars": 160,
+  "desc_min_chars": 120,
+  "og": {
+    "template": "https://vercel-og-nextjs-git-main-gianinavette.vercel.app/api/style3",
+    "color": "F6BB3B",
+    "button": "Cliquez pour en savoir plus",
+    "logo": "https://example.com/wp-content/uploads/og-sources/logo-oeuvralis.png"
+  },
+  "plan": {
+    "page_id": 230,
+    "section_title": "Zones d'intervention",
+    "clone_after": "Nos prestations"
+  },
+  "services": {
+    "moe": {
+      "source_id": 210,
+      "menu_parent": 5012,
+      "keyword": "maître d'œuvre {loc}",
+      "slug": "maitre-doeuvre-{cityslug}",
+      "rm_title": ["{Kw} : 12 ans d'expertise de confiance %sep% %sitename%", "{Kw} : 12 ans de confiance %sep% %sitename%", "{Kw} : 12 ans d'expertise %sep% %sitename%"],
+      "focus": ["maître d'œuvre {loc}", "maître d’œuvre {loc}", "maître d'œuvre {city}", "maîtrise d'œuvre {city}"],
+      "schema": "Service",
+      "og_post_title": "Maître d'œuvre",
+      "default_photo": "https://example.com/wp-content/uploads/og-sources/prestation-oeuvralis-1536x1152.jpg"
+    },
+    "cg": {
+      "source_id": 214,
+      "menu_parent": 305,
+      "keyword": "contractant général {loc}",
+      "slug": "contractant-general-{cityslug}",
+      "rm_title": ["{Kw} : 12 ans de confiance %sep% %sitename%"],
+      "focus": ["contractant général {loc}", "contractant général {city}", "rénovation chalet {city}"],
+      "schema": "Service",
+      "og_post_title": "Contractant général",
+      "default_photo": "https://example.com/wp-content/uploads/og-sources/amenagement-renovation-interieur-chalet-scaled.jpg"
+    },
+    "exp": {
+      "source_id": 218,
+      "menu_parent": 306,
+      "keyword": "expertise bâtiment {loc}",
+      "slug": "expertise-batiment-{cityslug}",
+      "rm_title": ["{Kw} : un rapport clair, 12 ans de métier %sep% %sitename%", "{Kw} : un rapport clair %sep% %sitename%"],
+      "focus": ["expertise bâtiment {loc}", "expertise bâtiment {city}", "expert bâtiment {city}"],
+      "schema": "Service",
+      "og_post_title": "Expertise bâtiment",
+      "default_photo": "https://example.com/wp-content/uploads/og-sources/expertise-batiment-1-1536x864.jpg"
+    }
+  }
+}
