@@ -7,11 +7,26 @@ content.py doit définir :
   PAGES       : liste de dicts {service, city, [loc], [far], [photo], desc, [h1...], [ops]}
   SERVICE_OPS : dict service -> fonction(page, i) renvoyant une liste d'opérations
 
-Opérations (les chaînes acceptent {city}, {loc}, {kw}) :
+Opérations (les chaînes acceptent {city}, {loc}, {kw}, {prestation}) :
   ("set", eid, key, value)
   ("append", eid, sentence[, key])                 # insère avant le </p> final
   ("items", eid, list_key, sub_key, [values])      # longueur identique obligatoire
   ("item", eid, list_key, index, sub_key, value)
+
+Mots-clés focus Rank Math (config.json > services > focus, liste de modèles) :
+  - mode « prestation » (défaut) : principal = la prestation seule ({prestation}, ex. « porte de
+    garage »), secondaire = prestation + ville ({prestation} {city}). La ville doit alors figurer
+    dans le titre SEO, le H1, le slug, la méta-description, l'intro (hero hors H1) et le bloc local
+    (liste `near` de la page) : build.py le vérifie. Densité de la prestation contrôlée
+    (density_min / density_max, 0,5 à 2,5 % par défaut) ; le mot-clé local {kw} n'a plus qu'un
+    plafond (kw_max, anti-suroptimisation).
+  - mode « local » (ancien) : principal = {kw} (« maître d'œuvre à Crest »), contrôle kw_min-kw_max.
+  Le mode vient de focus_mode (config ou prestation) ; à défaut, un premier modèle focus contenant
+  {loc}, {city} ou {kw} donne le mode « local » (anciens config.json inchangés).
+
+pages.json transmet aussi à apply.php les données du schéma Service localisé : nom de la
+prestation, ville, département, coordonnées (cities.json), communes du bloc local (`near` de la
+page) et sous-prestations (`offers` de la prestation dans config.json).
 """
 import copy
 import importlib.util
@@ -122,6 +137,58 @@ class Doc:
             raise ValueError(f"opération inconnue : {kind}")
 
 
+def h1_text(data):
+    """Texte du H1 : premier titre Elementor en h1, sinon premier titre de la hero."""
+    first = None
+
+    def walk(e, hero):
+        nonlocal first
+        st = e.get("settings", {})
+        if e.get("widgetType") == "heading" and isinstance(st.get("title"), str):
+            if st.get("header_size") == "h1":
+                return st["title"]
+            if hero and first is None:
+                first = st["title"]
+        for c in e.get("elements", []):
+            found = walk(c, hero)
+            if found:
+                return found
+        return None
+
+    for i, e in enumerate(data):
+        found = walk(e, i == 0)
+        if found:
+            return found
+    return first or ""
+
+
+def words(txts):
+    """Nombre de mots du contenu (chaînes d'au moins 3 mots : on ignore couleurs, tailles, URL…)."""
+    n = 0
+    for t in txts:
+        w = re.findall(r"[^\W\d_]+(?:['’-][^\W\d_]+)*", plain(t))
+        if len(w) >= 3:
+            n += len(w)
+    return n
+
+
+def focus_mode(cfg, svc):
+    mode = svc.get("focus_mode") or cfg.get("focus_mode")
+    if mode:
+        if mode not in ("prestation", "local"):
+            sys.exit(f"focus_mode inconnu : {mode} (prestation ou local)")
+        return mode
+    first = (svc.get("focus") or ["{prestation}"])[0]
+    return "local" if re.search(r"\{(loc|city|kw|Kw)\}", first) else "prestation"
+
+
+def load_geo(wd):
+    path = wd / "cities.json"
+    if not path.exists():
+        return None
+    return json.load(open(path, encoding="utf-8"))
+
+
 def fill(value, ctx):
     if isinstance(value, str):
         for k, v in ctx.items():
@@ -136,18 +203,25 @@ def fill(value, ctx):
 
 def main():
     wd = Path(sys.argv[1])
-    cfg = json.load(open(wd / "config.json"))
+    cfg = json.load(open(wd / "config.json", encoding="utf-8"))
     spec = importlib.util.spec_from_file_location("content", wd / "content.py")
     content = importlib.util.module_from_spec(spec)
     sys.path.insert(0, str(wd))
     spec.loader.exec_module(content)
+
+    geo = load_geo(wd)
+    geo_cities = {}
+    for g in (geo or {}).get("cities", []):
+        geo_cities.setdefault(g["city"], []).append(g)
+    dept_names = {d["name"] for d in (geo or {}).get("departements", [])}
+    notes = set()
 
     sources, counters, pages, warnings, blocking = {}, {}, [], [], []
     for c in content.PAGES:
         svc = cfg["services"][c["service"]]
         sid = svc["source_id"]
         if sid not in sources:
-            sources[sid] = json.load(open(wd / f"src-{sid}.json"))
+            sources[sid] = json.load(open(wd / f"src-{sid}.json", encoding="utf-8"))
         i = counters.get(c["service"], 0) + c.get("offset", 0)
         counters[c["service"]] = counters.get(c["service"], 0) + 1
 
@@ -158,6 +232,9 @@ def main():
         ctx["Kw"] = ctx["kw"][0].upper() + ctx["kw"][1:]
         ctx["locslug"] = slugify(loc)
         ctx["cityslug"] = slugify(city)
+        prestation = svc.get("prestation") or fill(svc["keyword"], {"loc": "", "city": "", "kw": ""})
+        ctx["prestation"] = re.sub(r"\s+", " ", prestation).strip()
+        mode = focus_mode(cfg, svc)
 
         doc = Doc(copy.deepcopy(sources[sid]))
         ops = content.SERVICE_OPS[c["service"]](c, i) + c.get("ops", [])
@@ -167,7 +244,20 @@ def main():
         title = fill(svc.get("title", "{kw}"), ctx)
         title = title[0].upper() + title[1:]
         slug = fill(svc["slug"], ctx)
-        focus = ",".join(fill(k, ctx).lower() for k in svc["focus"])
+        default_focus = ["{prestation}", "{prestation} {city}"] if mode == "prestation" else ["{kw}", "{prestation} {city}"]
+        focus_list = []
+        for k in svc.get("focus") or default_focus:
+            k = re.sub(r"\s+", " ", fill(k, ctx)).strip().lower()
+            if k and k not in focus_list:
+                focus_list.append(k)
+        if mode == "prestation":
+            # wptexturize affiche ' en ’ : sans cette variante, Rank Math ne compte pas les occurrences du texte.
+            typo = focus_list[0].replace("'", "’")
+            if typo != focus_list[0] and typo not in focus_list:
+                focus_list.append(typo)
+        focus = ",".join(focus_list)
+        if mode == "local" and svc.get("focus"):
+            focus = ",".join(fill(k, ctx).lower() for k in svc["focus"])  # calcul historique, inchangé
         cands = svc["rm_title"] if isinstance(svc["rm_title"], list) else [svc["rm_title"]]
         cands = [fill(t, ctx) for t in cands] + [fill("{Kw} %sep% %sitename%", ctx)]
         rm_title, full_title, title_err = pick_title(cands, cfg)
@@ -187,6 +277,30 @@ def main():
             "og_title": c.get("og_title", city),
             "og_image": c.get("photo") or svc["default_photo"],
         }
+
+        # Données du schéma Service localisé (apply.php).
+        zone_type = c.get("type") or ("departement" if city in dept_names and city not in geo_cities else "ville")
+        g = None
+        if zone_type == "ville" and city in geo_cities:
+            same = [x for x in geo_cities[city] if not c.get("dept") or x["dept"] == c["dept"]]
+            g = (same or geo_cities[city])[0]
+        if geo is None:
+            notes.add("cities.json absent du workdir : schéma Service sans coordonnées ni département")
+        elif zone_type == "ville" and (not g or g.get("lat") is None):
+            notes.add("coordonnées absentes de cities.json (version antérieure de cities.py) : relancer cities.py")
+        near = [re.sub(r"<[^>]+>", "", fill(x, ctx)).strip() for x in c.get("near", [])]
+        page.update({
+            "focus_mode": mode,
+            "service_name": svc.get("service_name") or svc["og_post_title"],
+            "city": city,
+            "loc": loc,
+            "zone_type": zone_type,
+            "dept_name": city if zone_type == "departement" else (g or {}).get("dept_name", ""),
+            "lat": (g or {}).get("lat"),
+            "lon": (g or {}).get("lon"),
+            "area": [x for x in near if x and plain(x) != plain(city)],
+            "offers": svc.get("offers", []),
+        })
         pages.append(page)
 
         kw = plain(ctx["kw"])
@@ -195,8 +309,33 @@ def main():
         hero = sum(plain(t).count(kw) for t in texts(doc.data[:1]))
         raw = page["elementor_data"]
         w = []
-        if n < cfg.get("kw_min", 10) or n > cfg.get("kw_max", 16):
-            w.append(f"mot-clé ×{n}")
+        extra = ""
+        if mode == "local":
+            if n < cfg.get("kw_min", 10) or n > cfg.get("kw_max", 16):
+                w.append(f"mot-clé ×{n}")
+        else:
+            if n > cfg.get("kw_max", 16):
+                w.append(f"mot-clé local ×{n} (max {cfg.get('kw_max', 16)})")
+            p_kw = plain(ctx["prestation"])
+            occ = sum(t.count(p_kw) for t in all_txt)
+            nb_words = words(texts(doc.data))
+            dens = round(100 * occ / nb_words, 2) if nb_words else 0
+            extra = f" presta={occ} densité={dens}%"
+            if not cfg.get("density_min", 0.5) <= dens <= cfg.get("density_max", 2.5):
+                w.append(f"densité prestation {dens} % (attendu {cfg.get('density_min', 0.5)}-{cfg.get('density_max', 2.5)})")
+            pc = plain(city)
+            h1 = h1_text(doc.data)
+            hero_txt = [plain(t) for t in texts(doc.data[:1]) if t != h1]
+            for label, ok in (("titre SEO", pc in plain(full_title)), ("H1", pc in plain(h1)),
+                              ("slug", ctx["cityslug"] in slug), ("méta-description", pc in plain(page["rm_desc"])),
+                              ("intro (hero hors H1)", any(pc in t for t in hero_txt))):
+                if not ok:
+                    w.append(f"ville absente : {label}")
+            if not near:
+                w.append("communes voisines (near) absentes : bloc local et areaServed")
+            elif zone_type != "departement" and pc not in [plain(x) for x in near]:
+                # Page département : `near` liste les communes du département, pas le département.
+                w.append("ville absente : bloc local (near)")
         if hero > cfg.get("hero_max", 1):
             w.append(f"mot-clé ×{hero} dans la hero (H1 seulement)")
         if re.search(r"\{(city|loc|kw)\}", raw):
@@ -217,17 +356,19 @@ def main():
             w.append(f"méta-description courte ({desc_len} car.)")
         if w:
             warnings.append(slug)
-        print(f"{slug:<48} kw={n:<3} hero={hero} titre={len(full_title)}c/{title_px(full_title)}px desc={len(page['rm_desc'])}c {' | '.join(w)}")
-        print(f"{'':<48} « {full_title} »")
+        print(f"{slug:<48} kw={n:<3} hero={hero}{extra} titre={len(full_title)}c/{title_px(full_title)}px desc={len(page['rm_desc'])}c {' | '.join(w)}")
+        print(f"{'':<48} « {full_title} »  focus : {focus}")
 
     if blocking:
         sys.exit("\nERREUR norme Google non respectée, pages.json non écrit :\n- " + "\n- ".join(blocking))
-    json.dump(pages, open(wd / "pages.json", "w"), ensure_ascii=False)
+    json.dump(pages, open(wd / "pages.json", "w", encoding="utf-8"), ensure_ascii=False)
     slugs = [p["slug"] for p in pages]
     dup = {s for s in slugs if slugs.count(s) > 1}
     if dup:
         sys.exit(f"ERREUR slugs en double : {dup}")
     print(f"\n{len(pages)} pages -> {wd / 'pages.json'} ({len(warnings)} avec avertissements)")
+    for note in sorted(notes):
+        print("ATTENTION " + note)
 
 
 if __name__ == "__main__":

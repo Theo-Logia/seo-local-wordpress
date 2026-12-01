@@ -3,8 +3,11 @@
   "brand": "Oeuvralis",
   "status": "publish",
   "menu_id": 3,
+  "focus_mode": "prestation",
   "kw_min": 10,
   "kw_max": 16,
+  "density_min": 0.5,
+  "density_max": 2.5,
   "hero_max": 1,
   "warn_terms": ["Valence"],
   "title_sep": "-",
@@ -12,6 +15,7 @@
   "title_max_px": 580,
   "desc_max_chars": 160,
   "desc_min_chars": 120,
+  "provider_id": "",
   "og": {
     "template": "https://vercel-og-nextjs-git-main-gianinavette.vercel.app/api/style3",
     "color": "F6BB3B",
@@ -23,6 +27,25 @@
     "section_title": "Zones d'intervention",
     "clone_after": "Nos prestations"
   },
+  "local_business": {
+    "type": "HomeAndConstructionBusiness",
+    "name": "Oeuvralis",
+    "address": {
+      "streetAddress": "<numéro et rue, fournis par le client>",
+      "addressLocality": "<commune du siège>",
+      "postalCode": "<code postal>",
+      "addressRegion": "<région>",
+      "addressCountry": "FR"
+    },
+    "phone": "<+33-4-xx-xx-xx-xx>",
+    "opening_hours": [
+      {"day": "Monday", "time": "08:00-18:00"},
+      {"day": "Tuesday", "time": "08:00-18:00"},
+      {"day": "Wednesday", "time": "08:00-18:00"},
+      {"day": "Thursday", "time": "08:00-18:00"},
+      {"day": "Friday", "time": "08:00-17:00"}
+    ]
+  },
   "services": {
     "moe": {
       "source_id": 210,
@@ -30,8 +53,10 @@
       "keyword": "maître d'œuvre {loc}",
       "slug": "maitre-doeuvre-{cityslug}",
       "rm_title": ["{Kw} : 12 ans d'expertise de confiance %sep% %sitename%", "{Kw} : 12 ans de confiance %sep% %sitename%", "{Kw} : 12 ans d'expertise %sep% %sitename%"],
-      "focus": ["maître d'œuvre {loc}", "maître d’œuvre {loc}", "maître d'œuvre {city}", "maîtrise d'œuvre {city}"],
+      "focus": ["{prestation}", "{prestation} {city}"],
       "schema": "Service",
+      "service_name": "Maître d'œuvre",
+      "offers": ["Étude et conception", "Consultation des entreprises", "Suivi de chantier", "Réception des travaux", "Assistance à maîtrise d'ouvrage"],
       "og_post_title": "Maître d'œuvre",
       "default_photo": "https://example.com/wp-content/uploads/og-sources/prestation-oeuvralis-1536x1152.jpg"
     },
@@ -41,8 +66,10 @@
       "keyword": "contractant général {loc}",
       "slug": "contractant-general-{cityslug}",
       "rm_title": ["{Kw} : 12 ans de confiance %sep% %sitename%"],
-      "focus": ["contractant général {loc}", "contractant général {city}", "rénovation chalet {city}"],
+      "focus": ["{prestation}", "{prestation} {city}"],
       "schema": "Service",
+      "service_name": "Contractant général",
+      "offers": ["Rénovation clé en main", "Aménagement intérieur"],
       "og_post_title": "Contractant général",
       "default_photo": "https://example.com/wp-content/uploads/og-sources/amenagement-renovation-interieur-chalet-scaled.jpg"
     },
@@ -52,8 +79,10 @@
       "keyword": "expertise bâtiment {loc}",
       "slug": "expertise-batiment-{cityslug}",
       "rm_title": ["{Kw} : un rapport clair, 12 ans de métier %sep% %sitename%", "{Kw} : un rapport clair %sep% %sitename%"],
-      "focus": ["expertise bâtiment {loc}", "expertise bâtiment {city}", "expert bâtiment {city}"],
+      "focus": ["{prestation}", "{prestation} {city}"],
       "schema": "Service",
+      "service_name": "Expertise bâtiment",
+      "offers": ["Expertise avant achat", "Expertise après travaux", "Expertise après sinistre", "Expertise en cas de litige"],
       "og_post_title": "Expertise bâtiment",
       "default_photo": "https://example.com/wp-content/uploads/og-sources/expertise-batiment-1-1536x864.jpg"
     }

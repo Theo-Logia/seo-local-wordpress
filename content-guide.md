@@ -3,18 +3,40 @@
 Règles validées par le client sur le projet de référence (`examples/exemple-btp/`). Les respecter toutes : c'est ce qui donne le
 rendu final attendu (score Rank Math 80-85 avec les normes Google de titre, description et slug, sans contenu qui « sent » le spam).
 
-## Placement du mot-clé (le plus important)
+## Mot-clé focus et localisation (le plus important)
 
-- Mot-clé principal = `prestation + préposition + lieu` (« maître d'œuvre à Crest »,
+**Mot-clé focus Rank Math = la prestation seule** (« porte de garage », « maître d'œuvre »), en
+mot-clé principal ; **prestation + ville** (« porte de garage crest ») en secondaire, pour que
+Rank Math contrôle aussi la présence de la ville. Pourquoi :
+- la balise meta keywords n'existe plus pour Google ; le focus keyword Rank Math ne sert qu'au
+  score interne ;
+- la majorité des recherches locales sont implicites (« porte de garage » tapé depuis Crest,
+  sans la ville) ;
+- c'est le **contenu** qui localise la page : titre SEO, H1 « Porte de garage à Crest », slug,
+  intro, bloc zone d'intervention, schéma Service (zone desservie + coordonnées).
+
+La ville est donc **obligatoire** dans : titre SEO, H1, slug, méta-description, intro (sous-titre
+ou chapô de la hero) et bloc local (`near`, ville en premier). build.py le vérifie et avertit
+sinon. Toutes les pages d'une prestation partagent le même focus principal : l'avertissement Rank
+Math « mot-clé focus déjà utilisé » est normal et sans effet Google.
+
+Ancien comportement (focus = « prestation à ville ») : `"focus_mode": "local"` dans config.json,
+ou une liste `focus` dont le premier modèle contient `{loc}` / `{city}` / `{kw}`.
+
+## Placement du mot-clé local
+
+- Mot-clé local `{kw}` = `prestation + préposition + lieu` (« maître d'œuvre à Crest »,
   « au Col du Rousset », « en Haute-Savoie »). Choisir la préposition correcte (`loc`).
-- **Hero : le mot-clé apparaît uniquement dans le H1.** Sous-titre et chapô le paraphrasent
-  (« dans la vallée de la Drôme »). Mettre le mot-clé partout dans la hero est le premier
-  retour négatif du client (« on voit CLAIREMENT que tu le spams »).
-- Répartir **10 à 16 occurrences** dans tout le corps : une phrase naturelle ajoutée à la fin de
-  chaque section (méthode, phases, garanties, réalisations, bloc local, FAQ, appel final). Ne pas
-  les concentrer non plus dans la FAQ.
-- Rank Math calcule la densité sur l'ensemble des mots-clés focus : viser 1 à 2,5 %.
-- Inclure le mot-clé dans : H1, un H2 (bloc local), titre SEO (au début), méta-description,
+- **Hero : le mot-clé local apparaît uniquement dans le H1.** Sous-titre et chapô le
+  paraphrasent mais citent la ville (« autour de Crest et du Diois »). Mettre le mot-clé partout
+  dans la hero est le premier retour négatif du client (« on voit CLAIREMENT que tu le spams »).
+- Répartir le mot-clé local dans le corps : une phrase naturelle ajoutée à la fin de quelques
+  sections (méthode, phases, garanties, réalisations, bloc local, FAQ, appel final), **16 au
+  plus** (`kw_max`). Ne pas les concentrer dans la FAQ.
+- Densité de la **prestation seule** (le focus principal) : 0,5 à 2,5 % du texte (`density_min`
+  / `density_max`), contrôlée par build.py. Au-delà de 2,5 %, Rank Math pénalise ; elle monte vite
+  puisque chaque « prestation à ville » compte aussi.
+- Inclure le mot-clé local dans : H1, un H2 (bloc local), titre SEO (au début), méta-description,
   texte alternatif de l'image, une question de FAQ, l'appel final. Le slug ne contient que
   prestation + ville (voir plus bas).
 
@@ -108,8 +130,9 @@ construire les listes et les liens dans content.py.
   la coupe). Viser 140-158 caractères : mot-clé principal au tout début, 2-3 prestations
   concrètes, un bénéfice (« un seul interlocuteur », « rapport clair »). Pas de variable Rank Math
   dans la description (longueur imprévisible). build.py bloque au-delà de 160.
-- Mots-clés focus : principal + variante apostrophe typographique `’` (WordPress transforme `'`
-  en `’` à l'affichage) + forme sans préposition + synonyme métier.
+- Mots-clés focus (config.json > `focus`) : `["{prestation}", "{prestation} {city}"]` ; build.py
+  ajoute la variante apostrophe typographique `’` de la prestation (WordPress transforme `'` en
+  `’` à l'affichage, sinon Rank Math ne compte pas les occurrences du texte).
 - **Slug : prestation + ville, SANS préposition de liaison** (« à », « au », « aux », « en »,
   « de », « du »…), qui n'apporte rien au référencement : `maitre-doeuvre-crest`,
   `maitre-doeuvre-col-du-rousset`, `maitre-doeuvre-haute-savoie`, et non
@@ -121,8 +144,11 @@ construire les listes et les liens dans content.py.
   slug, supprime toute redirection dont la source est le nouveau slug (sinon boucle) et repointe
   les redirections en chaîne. Les liens internes écrits en dur dans le contenu (`href="/…/"`)
   doivent être mis à jour dans content.py ; ceux du plan du site et du menu sont dynamiques.
-- Schéma Rank Math « Service » (nom = titre SEO, description = méta-description, image =
-  image mise en avant), à la place de l'« Article » par défaut des pages.
+- Schéma Rank Math « Service » propre à chaque page, à la place de l'« Article » par défaut :
+  nom « Prestation à Ville », type de service, description = méta-description, URL, fournisseur
+  = nœud Organization/LocalBusiness du site, zone desservie (ville + coordonnées + département,
+  puis communes du bloc local), catalogue des sous-prestations (`offers`), image mise en avant.
+  Pas de prix ni de disponibilité. Détails dans reference.md.
 - Image mise en avant Vercel + image Open Graph/Twitter Rank Math + alt `{titre} - {marque}`.
 - Entrée dans le menu « Plan du site » sous la prestation parente, et catégorie dédiée sur la
   page Plan du site.

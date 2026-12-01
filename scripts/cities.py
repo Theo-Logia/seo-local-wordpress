@@ -11,6 +11,9 @@ Usage :
   sans précision, la commune la plus proche du siège est retenue (signalé).
 - Les communes s'écrivent « Montélimar » ou « Montélimar (26) ».
 
+Chaque ville reçoit ses coordonnées (lat, lon : centre de la commune), reprises par build.py dans
+le schéma Service (areaServed > geo).
+
 Données : geo.api.gouv.fr (liste nationale des communes, mise en cache dans le workdir).
 Si le serveur n'a pas accès à Internet, enregistrer à la main ces deux URL dans le workdir :
   communes-france.json : COMMUNES_URL ci-dessous
@@ -110,6 +113,7 @@ def main():
     cities = []
     for c in sorted(picked, key=lambda c: km(c, hq)):
         d = round(km(c, hq), 1)
+        lon, lat = c["centre"]["coordinates"]  # GeoJSON : [longitude, latitude]
         cities.append({
             "city": c["nom"],
             "insee": c["code"],
@@ -117,6 +121,8 @@ def main():
             "dept_name": depts.get(c["codeDepartement"], ""),
             "population": c.get("population") or 0,
             "km": d,
+            "lat": round(lat, 5),
+            "lon": round(lon, 5),
             "far": d > FAR_KM,
             "loc": loc(c["nom"]),
             "cityslug": slugify(c["nom"]),
@@ -124,7 +130,8 @@ def main():
         })
     out = {
         "mode": mode,
-        "siege": {"city": hq["nom"], "insee": hq["code"], "dept": hq["codeDepartement"]},
+        "siege": {"city": hq["nom"], "insee": hq["code"], "dept": hq["codeDepartement"],
+                  "lat": round(hq["centre"]["coordinates"][1], 5), "lon": round(hq["centre"]["coordinates"][0], 5)},
         "rayon_km": radius,
         "population_min": pop_min,
         "cities": cities,

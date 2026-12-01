@@ -7,7 +7,8 @@
  *   - regen-images : régénère l'image Vercel même si la page en a déjà une
  *
  * Pour chaque page : création (statut config.status) ou mise à jour, redirection 301 si le slug
- * change, données Elementor, méta Rank Math, schéma, image mise en avant, entrée de menu.
+ * change, données Elementor, méta Rank Math, schéma Service localisé, image mise en avant,
+ * entrée de menu.
  */
 use RankMath\Redirections\Redirection;
 use RankMath\Redirections\DB as Redirection_DB;
@@ -67,7 +68,110 @@ function seo_local_image( $id, $p, $cfg, $brand, $replace ) {
 	}
 }
 
-function seo_local_schema( $id, $p ) {
+/**
+ * @id du nœud Organization / LocalBusiness / Person réellement émis par Rank Math : lu, jamais supposé.
+ * 1. config.json > provider_id (relevé dans le JSON-LD du site, dans le navigateur) ;
+ * 2. sinon le JSON-LD de la page d'accueil : publisher du nœud WebSite, ou nœud #organization / #person ;
+ * 3. sinon null : le Service est écrit sans provider, avec un avertissement.
+ */
+function seo_local_provider_id( $cfg ) {
+	static $found = false;
+	if ( false !== $found ) {
+		return $found;
+	}
+	$found = null;
+	if ( ! empty( $cfg['provider_id'] ) ) {
+		return $found = $cfg['provider_id'];
+	}
+	$res = wp_remote_get( home_url( '/' ), [ 'timeout' => 20 ] );
+	if ( ! is_wp_error( $res ) && preg_match_all( '#<script[^>]*class="rank-math-schema[^"]*"[^>]*>(.*?)</script>#s', wp_remote_retrieve_body( $res ), $m ) ) {
+		foreach ( $m[1] as $json ) {
+			$data  = json_decode( $json, true );
+			$graph = $data['@graph'] ?? ( $data ? [ $data ] : [] );
+			foreach ( $graph as $node ) {
+				if ( in_array( 'WebSite', (array) ( $node['@type'] ?? [] ), true ) && ! empty( $node['publisher']['@id'] ) ) {
+					return $found = $node['publisher']['@id'];
+				}
+			}
+			foreach ( $graph as $node ) {
+				if ( ! empty( $node['@id'] ) && preg_match( '/#(organization|person)$/', $node['@id'] ) ) {
+					return $found = $node['@id'];
+				}
+			}
+		}
+	}
+	WP_CLI::warning( "Nœud Organization/LocalBusiness de Rank Math introuvable sur la page d'accueil (serveur qui ne se joint pas lui-même ?) : schéma Service sans provider. Relever son @id dans le JSON-LD (navigateur) et l'indiquer dans config.json > provider_id." );
+	return $found;
+}
+
+/**
+ * Schéma Service propre à la page, au format Rank Math (rank_math_schema_Service) : prestation
+ * localisée, zone desservie (ville + coordonnées + département, communes du bloc local),
+ * sous-prestations réelles. Pas de prix ni de disponibilité (ce serait inventé). Les autres
+ * schémas de la page (Article…) sont supprimés.
+ * config.json > schema_mode = "source" : ancien comportement (copie du schéma de la page source).
+ */
+function seo_local_schema( $id, $p, $cfg ) {
+	if ( 'source' === ( $cfg['schema_mode'] ?? '' ) ) {
+		seo_local_schema_source( $id, $p );
+		return;
+	}
+	foreach ( array_keys( get_post_meta( $id ) ) as $k ) {
+		if ( 0 === strpos( $k, 'rank_math_schema_' ) && 'rank_math_schema_Service' !== $k ) {
+			delete_post_meta( $id, $k );
+		}
+	}
+	$service = $p['service_name'] ?? $p['og_post_title'];
+	$city    = $p['city'] ?? $p['og_title'];
+	$label   = trim( $service . ' ' . ( $p['loc'] ?? "à $city" ) );
+
+	if ( 'departement' === ( $p['zone_type'] ?? 'ville' ) ) {
+		$main = [ '@type' => 'AdministrativeArea', 'name' => $city ];
+	} else {
+		$main = [ '@type' => 'City', 'name' => $city ];
+		if ( isset( $p['lat'], $p['lon'] ) ) {
+			$main['geo'] = [ '@type' => 'GeoCoordinates', 'latitude' => $p['lat'], 'longitude' => $p['lon'] ];
+		}
+		if ( ! empty( $p['dept_name'] ) ) {
+			$main['containedInPlace'] = [ '@type' => 'AdministrativeArea', 'name' => $p['dept_name'] ];
+		}
+	}
+	$area = [ $main ];
+	foreach ( $p['area'] ?? [] as $name ) {
+		$area[] = [ '@type' => 'City', 'name' => $name ];
+	}
+
+	$schema = [
+		'metadata'    => [ 'type' => 'template', 'isPrimary' => '1', 'title' => 'Service', 'reviewLocationShortcode' => '[rank_math_rich_snippet]' ],
+		'@type'       => 'Service',
+		'name'        => $label,
+		'serviceType' => $service,
+		'description' => '%seo_description%',
+		// Pages créées à la racine : l'URL se déduit du slug, y compris pour un brouillon publié plus tard.
+		'url'         => 'publish' === get_post_status( $id ) ? get_permalink( $id ) : home_url( user_trailingslashit( $p['slug'] ) ),
+	];
+	$provider = seo_local_provider_id( $cfg );
+	if ( $provider ) {
+		$schema['provider'] = [ '@id' => $provider ];
+	}
+	$schema['areaServed'] = $area;
+	if ( ! empty( $p['offers'] ) ) {
+		$schema['hasOfferCatalog'] = [
+			'@type'           => 'OfferCatalog',
+			'name'            => $label,
+			'itemListElement' => array_map( fn( $o ) => [ '@type' => 'Offer', 'itemOffered' => [ '@type' => 'Service', 'name' => $o ] ], $p['offers'] ),
+		];
+	}
+	// Objet ImageObject et non chaîne : Rank Math supprime une propriété image de type chaîne.
+	$schema['image'] = [ '@type' => 'ImageObject', 'url' => '%post_thumbnail%' ];
+
+	$current                         = get_post_meta( $id, 'rank_math_schema_Service', true );
+	$schema['metadata']['shortcode'] = $current['metadata']['shortcode'] ?? 's-' . wp_generate_uuid4();
+	update_post_meta( $id, 'rank_math_schema_Service', $schema );
+	update_post_meta( $id, 'rank_math_rich_snippet', 'off' );
+}
+
+function seo_local_schema_source( $id, $p ) {
 	$type = $p['schema'] ?: 'Service';
 	foreach ( array_keys( get_post_meta( $id ) ) as $k ) {
 		if ( 0 === strpos( $k, 'rank_math_schema_' ) && "rank_math_schema_$type" !== $k ) {
@@ -154,7 +258,7 @@ foreach ( $pages as $p ) {
 	update_post_meta( $id, 'rank_math_title', $p['rm_title'] );
 	update_post_meta( $id, 'rank_math_description', $p['rm_desc'] );
 	update_post_meta( $id, 'rank_math_focus_keyword', $p['rm_focus'] );
-	seo_local_schema( $id, $p );
+	seo_local_schema( $id, $p, $cfg );
 
 	if ( $created || $regen || ! has_post_thumbnail( $id ) ) {
 		seo_local_image( $id, $p, $cfg, $brand, ! $created );
